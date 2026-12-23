@@ -8,6 +8,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -55,6 +56,12 @@ class ComponentPreviewActivity : Activity() {
         showProgress(initialIndex)
 
         val topBar = NiPEKTopBar(this).apply {
+            val screenColor = obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground))
+            try {
+                style = style.copy(gradientColor = screenColor.getColor(0, Color.WHITE))
+            } finally {
+                screenColor.recycle()
+            }
             title = getString(R.string.app_name)
             avoidSystemBars = true
             setEndAction(getString(R.string.preview_reset)) {
@@ -93,10 +100,12 @@ class ComponentPreviewActivity : Activity() {
                 insets
             }
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(topBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        topBar.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, _ ->
+            content.setPadding(content.paddingLeft, bottom + dp(8), content.paddingRight, content.paddingBottom)
+        }
+        setContentView(FrameLayout(this).apply {
+            addView(scroll, MATCH_PARENT, MATCH_PARENT)
+            addView(topBar, MATCH_PARENT, WRAP_CONTENT)
         })
         window.insetsController?.setSystemBarsAppearance(
             if (topBar.foregroundColor == Color.BLACK) APPEARANCE_LIGHT_STATUS_BARS else 0,

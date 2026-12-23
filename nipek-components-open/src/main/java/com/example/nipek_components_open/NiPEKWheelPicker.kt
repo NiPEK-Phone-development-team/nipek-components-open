@@ -1,5 +1,7 @@
 package com.example.nipek_components_open
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
@@ -8,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
@@ -15,6 +18,7 @@ import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
@@ -91,15 +95,22 @@ class NiPEKWheelPicker @JvmOverloads constructor(
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val surfacePaint = Paint()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
+    private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity
+    private var velocityTracker: VelocityTracker? = null
+    private var widestLabel: Float? = null
     private var rowHeight = 1f
     private var centerTextSize = 1f
     private var textColor = Color.BLACK
     private var position = NO_SELECTION.toDouble()
+    private var selectionAtDown = NO_SELECTION
+    private var lastHapticAtMs = 0L
     private var activePointer = INVALID_POINTER
     private var downY = 0f
     private var downX = 0f
     private var lastY = 0f
     private var dragging = false
+    private var tapCandidate = false
     private var dragScale = 1f
     private var snapAnimator: ValueAnimator? = null
     private var scaleAnimator: ValueAnimator? = null
@@ -113,6 +124,7 @@ class NiPEKWheelPicker @JvmOverloads constructor(
     fun setItems(items: List<String>, selectedIndex: Int = 0) {
         require(items.isEmpty() || selectedIndex in items.indices)
         this.items = items.toList()
+        widestLabel = null
         isFocusable = items.isNotEmpty()
         importantForAccessibility = if (items.isEmpty()) IMPORTANT_FOR_ACCESSIBILITY_NO
         else IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -121,10 +133,15 @@ class NiPEKWheelPicker @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        textPaint.textSize = centerTextSize
-        val widestLabel = items.maxOfOrNull { textPaint.measureText(it) } ?: 0f
-        val desiredWidth = ceil(widestLabel + 2 * dp(style.horizontalPaddingDp)).toInt() +
-            paddingLeft + paddingRight
+        val desiredWidth = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+            MeasureSpec.getSize(widthMeasureSpec)
+        } else {
+            val widest = widestLabel ?: run {
+                textPaint.textSize = centerTextSize
+                (items.maxOfOrNull { textPaint.measureText(it) } ?: 0f).also { widestLabel = it }
+            }
+            ceil(widest + 2 * dp(style.horizontalPaddingDp)).toInt() + paddingLeft + paddingRight
+        }
         val desiredHeight = ceil(rowHeight * VISIBLE_ROWS).toInt() + paddingTop + paddingBottom
         val minimumWidth = maxOf(dp(48f).roundToInt(), suggestedMinimumWidth)
         setMeasuredDimension(
@@ -185,7 +202,17 @@ class NiPEKWheelPicker @JvmOverloads constructor(
         if (!isEnabled || items.isEmpty()) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (event.x < paddingLeft || event.x >= width - paddingRight ||
+                    event.y < paddingTop || event.y >= height - paddingBottom) return false
+                // Re-touching while settling continues directly from the current position.
                 snapAnimator?.cancel()
+                snapAnimator = null
+                scaleAnimator?.cancel()
+                scaleAnimator = null
+                velocityTracker?.clear() ?: run { velocityTracker = VelocityTracker.obtain() }
+                velocityTracker?.addMovement(event)
+                selectionAtDown = selection
+                tapCandidate = true
                 activePointer = event.getPointerId(0)
                 downY = event.y
                 downX = event.x
@@ -194,9 +221,11 @@ class NiPEKWheelPicker @JvmOverloads constructor(
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
             MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(event)
                 val pointerIndex = event.findPointerIndex(activePointer)
                 if (pointerIndex < 0) return true
                 val y = event.getY(pointerIndex)
+                if (abs(event.getX(pointerIndex) - downX) > touchSlop) tapCandidate = false
                 val movement = y - downY
                 if (!dragging && abs(movement) > touchSlop) {
                     dragging = true
@@ -211,25 +240,53 @@ class NiPEKWheelPicker @JvmOverloads constructor(
                     invalidate()
                 }
             }
+            MotionEvent.ACTION_POINTER_DOWN -> tapCandidate = false
             MotionEvent.ACTION_POINTER_UP -> {
-                if (event.getPointerId(event.actionIndex) == activePointer) finishTouch()
+                if (event.getPointerId(event.actionIndex) == activePointer) {
+                    val next = if (event.actionIndex == 0) 1 else 0
+                    activePointer = event.getPointerId(next)
+                    downY = event.getY(next)
+                    downX = event.getX(next)
+                    lastY = downY
+                }
             }
             MotionEvent.ACTION_UP -> {
                 if (activePointer != INVALID_POINTER) {
+                    velocityTracker?.addMovement(event)
+                    var velocityRowsPerSec = 0.0
+                    if (dragging) {
+                        velocityTracker?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
+                        val velocityY = velocityTracker?.getYVelocity(activePointer) ?: 0f
+                        if (abs(velocityY) >= minFlingVelocity) {
+                            velocityRowsPerSec = (-velocityY / rowHeight).toDouble()
+                        }
+                    }
                     val centerY = paddingTop + (height - paddingTop - paddingBottom) / 2f
-                    val isTap = !dragging && abs(event.x - downX) <= touchSlop &&
+                    val isTap = tapCandidate && !dragging &&
+                        event.y >= paddingTop && event.y < height - paddingBottom &&
+                        event.x >= paddingLeft && event.x < width - paddingRight && abs(event.x - downX) <= touchSlop &&
                         abs(event.y - downY) <= touchSlop && abs(event.y - centerY) <= rowHeight * VISIBLE_ROWS / 2f
                     if (isTap) {
                         val index = (position + (event.y - centerY) / rowHeight).roundToInt()
-                        selectFromUser(index.coerceIn(0, items.lastIndex), haptic = true)
-                        performClick()
+                        if (index in items.indices) {
+                            selectFromUser(index, haptic = true)
+                            performClick()
+                        } else {
+                            finishTouch(targetOverride = selection)
+                        }
                     } else {
-                        finishTouch()
+                        finishTouch(velocityRowsPerSec)
                     }
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (activePointer != INVALID_POINTER) finishTouch()
+                if (activePointer != INVALID_POINTER) {
+                    val restore = selectionAtDown.takeIf { it in items.indices } ?: selection
+                    if (restore in items.indices && selection != restore) {
+                        updateSelection(restore, fromUser = true, haptic = false)
+                    }
+                    finishTouch(targetOverride = restore, haptic = false)
+                }
             }
         }
         return true
@@ -316,7 +373,13 @@ class NiPEKWheelPicker @JvmOverloads constructor(
         val value = selectedValue
         stateDescription = value
         if (changed && fromUser && value != null) {
-            if (haptic && selectionHapticsEnabled) performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
+            if (haptic && selectionHapticsEnabled) {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastHapticAtMs >= MIN_HAPTIC_INTERVAL_MS) {
+                    lastHapticAtMs = now
+                    performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK)
+                }
+            }
             onSelectionChanged?.invoke(index, value)
         }
         return changed
@@ -326,23 +389,73 @@ class NiPEKWheelPicker @JvmOverloads constructor(
         if (activePointer != INVALID_POINTER) parent?.requestDisallowInterceptTouchEvent(false)
         activePointer = INVALID_POINTER
         dragging = false
+        selectionAtDown = NO_SELECTION
+        velocityTracker?.recycle()
+        velocityTracker = null
     }
 
-    private fun finishTouch() {
+    private fun finishTouch(
+        initialVelocityRowsPerSec: Double = 0.0,
+        targetOverride: Int? = null,
+        haptic: Boolean = true,
+    ) {
         cancelTouch()
         animateScale(1f)
-        val offset = (position - selection).toFloat()
-        if (!motionEnabled() || offset == 0f) {
-            position = selection.toDouble()
+        val target = (targetOverride ?: (position + initialVelocityRowsPerSec * VELOCITY_PROJECTION_SECONDS)
+            .roundToInt())
+            .coerceIn(0, items.lastIndex)
+        if (!motionEnabled() || (position == target.toDouble() && initialVelocityRowsPerSec == 0.0)) {
+            updateSelection(target, fromUser = true, haptic = haptic)
+            position = target.toDouble()
             invalidate()
             return
         }
-        snapAnimator = ValueAnimator.ofFloat(offset, 0f).apply {
-            duration = 140L
-            addUpdateListener {
-                position = selection + (it.animatedValue as Float).toDouble()
+        // Critically-damped spring (zeta = 0.95) carrying release velocity directly into deceleration.
+        var velocity = initialVelocityRowsPerSec
+        var lastTimeMs = SystemClock.uptimeMillis()
+        var cancelled = false
+        snapAnimator?.cancel()
+        snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = SETTLE_MAX_DURATION_MS
+            addUpdateListener { animator ->
+                val now = SystemClock.uptimeMillis()
+                val dt = ((now - lastTimeMs) / 1000.0).coerceIn(0.0, MAX_FRAME_DELTA_SECONDS)
+                lastTimeMs = now
+                val displacement = position - target
+                val acceleration = -SPRING_OMEGA * SPRING_OMEGA * displacement -
+                    2.0 * SPRING_DAMPING_RATIO * SPRING_OMEGA * velocity
+                velocity += acceleration * dt
+                val nextPosition = (position + velocity * dt).coerceIn(0.0, items.lastIndex.toDouble())
+                if ((nextPosition == 0.0 && velocity < 0.0) ||
+                    (nextPosition == items.lastIndex.toDouble() && velocity > 0.0)) {
+                    velocity = 0.0
+                }
+                position = nextPosition
+                if (targetOverride == null) {
+                    updateSelection(position.roundToInt().coerceIn(0, items.lastIndex), fromUser = true, haptic = haptic)
+                }
                 invalidate()
+                if (abs(position - target) < SETTLE_POSITION_EPSILON && abs(velocity) < SETTLE_VELOCITY_EPSILON) {
+                    position = target.toDouble()
+                    updateSelection(target, fromUser = true, haptic = haptic)
+                    invalidate()
+                    cancelled = true
+                    animator.cancel()
+                }
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled) {
+                        position = target.toDouble()
+                        updateSelection(target, fromUser = true, haptic = haptic)
+                        invalidate()
+                    }
+                }
+            })
             start()
         }
     }
@@ -378,6 +491,7 @@ class NiPEKWheelPicker @JvmOverloads constructor(
     private fun motionEnabled(): Boolean = !reduceMotion && ValueAnimator.areAnimatorsEnabled()
 
     private fun updateTextMetrics() {
+        widestLabel = null
         centerTextSize = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP, style.textSizeSp, resources.displayMetrics,
         )
@@ -403,5 +517,13 @@ class NiPEKWheelPicker @JvmOverloads constructor(
         const val NO_SELECTION = -1
         const val INVALID_POINTER = -1
         const val DRAG_SCALE = 0.98f
+        const val MIN_HAPTIC_INTERVAL_MS = 40L
+        const val VELOCITY_PROJECTION_SECONDS = 0.16
+        const val SPRING_OMEGA = 16.0
+        const val SPRING_DAMPING_RATIO = 0.95
+        const val SETTLE_MAX_DURATION_MS = 650L
+        const val MAX_FRAME_DELTA_SECONDS = 0.05
+        const val SETTLE_POSITION_EPSILON = 0.002
+        const val SETTLE_VELOCITY_EPSILON = 0.02
     }
 }

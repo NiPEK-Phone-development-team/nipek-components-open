@@ -57,7 +57,36 @@ class NiPEKTopBar @JvmOverloads constructor(
         visibility = INVISIBLE
     }
 
-    private val row = LinearLayout(context).apply {
+    private val row: LinearLayout = object : LinearLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) return
+            val start = startContent?.takeUnless { it.visibility == GONE }
+            val end = endContent?.takeUnless { it.visibility == GONE }
+            val startParams = start?.layoutParams as? LinearLayout.LayoutParams
+            val endParams = end?.layoutParams as? LinearLayout.LayoutParams
+            val available = (measuredWidth - paddingLeft - paddingRight -
+                (startParams?.marginEnd ?: 0) - (endParams?.marginStart ?: 0)).coerceAtLeast(0)
+            val startWidth = start?.measuredWidth ?: 0
+            val endWidth = end?.measuredWidth ?: 0
+            // Protect a short title even when both actions have very long labels.
+            val reserve = if (titleView.visibility == VISIBLE) {
+                minOf(dp(48f), (available - listOfNotNull(start, end).size * dp(48f)).coerceAtLeast(0))
+            } else 0
+            val budget = available - reserve
+            if (startWidth + endWidth <= budget) return
+
+            val first = minOf(startWidth, maxOf(budget / 2, budget - endWidth))
+            startParams?.width = first
+            endParams?.width = budget - first
+            try {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            } finally {
+                startParams?.width = LayoutParams.WRAP_CONTENT
+                endParams?.width = LayoutParams.WRAP_CONTENT
+            }
+        }
+    }.apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         clipChildren = false
@@ -206,7 +235,7 @@ class NiPEKTopBar @JvmOverloads constructor(
             BackgroundTone.LIGHT -> false
             BackgroundTone.DARK -> true
         }
-        return if (dark) Color.WHITE else Color.BLACK
+        return if (dark) Color.BLACK else Color.WHITE
     }
 
     private fun defaultForeground(gradient: Int): Int =
@@ -216,6 +245,7 @@ class NiPEKTopBar @JvmOverloads constructor(
         LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
 
     private fun checkCanAttach(view: View?) {
+        require(view !== this) { "A TopBar cannot contain itself." }
         require(view == null || view.parent == null) { "TopBar content must be detached before adding it." }
     }
 

@@ -122,15 +122,16 @@ class ComponentBehaviorTest {
                 .also { bar.draw(Canvas(it)) }
 
             val light = render()
-            assertEquals(Color.WHITE, title.currentTextColor)
+            assertTrue(Color.red(light.getPixel(0, 0)) > 250)
+            assertEquals(Color.BLACK, title.currentTextColor)
             assertTrue(Color.alpha(light.getPixel(0, 0)) > 250)
             assertEquals(light.getPixel(0, 0), light.getPixel(bar.width - 1, 0))
             assertTrue(Color.alpha(light.getPixel(0, bar.height / 2)) in 120..135)
             assertTrue(Color.alpha(light.getPixel(0, bar.height - 1)) < 5)
 
             bar.style = bar.style.copy(backgroundTone = NiPEKTopBar.BackgroundTone.DARK)
-            assertEquals(Color.BLACK, title.currentTextColor)
-            assertTrue(Color.red(render().getPixel(0, 0)) > 250)
+            assertEquals(Color.WHITE, title.currentTextColor)
+            assertTrue(Color.red(render().getPixel(0, 0)) < 5)
         }
 
     @Test
@@ -261,5 +262,51 @@ class ComponentBehaviorTest {
             val up = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)
             assertTrue(picker.onKeyDown(up.keyCode, up))
             assertEquals("B", picker.selectedValue)
+        }
+
+    @Test
+    fun wheelCancelRestoresInitialSelectionAndProgressNeverAnnouncesCompleteEarly() =
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val changes = mutableListOf<Pair<Int, String>>()
+            val picker = NiPEKWheelPicker(context).apply {
+                reduceMotion = true
+                selectionHapticsEnabled = false
+                onSelectionChanged = { index, label -> changes.add(index to label) }
+                setItems(listOf("A", "B", "C", "D", "E"), selectedIndex = 1)
+            }
+            val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            picker.measure(unspecified, unspecified)
+            picker.layout(0, 0, picker.measuredWidth, picker.measuredHeight)
+            val centerX = picker.width / 2f
+            val centerY = picker.height / 2f
+            val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+            val destination = centerY - picker.height / 5f - touchSlop
+            val start = SystemClock.uptimeMillis()
+
+            fun dispatchTouch(action: Int, y: Float) {
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, centerX, y, 0)
+                try {
+                    assertTrue(picker.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
+            }
+
+            dispatchTouch(MotionEvent.ACTION_DOWN, centerY)
+            dispatchTouch(MotionEvent.ACTION_MOVE, destination)
+            assertEquals(2, picker.selectedIndex)
+            dispatchTouch(MotionEvent.ACTION_CANCEL, destination)
+            assertEquals(1, picker.selectedIndex)
+            assertEquals("B", picker.selectedValue)
+            assertEquals(listOf(2 to "C", 1 to "B"), changes)
+
+            val indicator = NiPEKProgressIndicator(context).apply {
+                reduceMotion = true
+                progress = 0.999f
+            }
+            assertFalse(indicator.stateDescription.toString().contains("100"))
+            indicator.progress = 1f
+            assertTrue(indicator.stateDescription.toString().contains("100"))
         }
 }

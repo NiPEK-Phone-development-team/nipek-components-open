@@ -124,6 +124,14 @@ class NiPEKList @JvmOverloads constructor(
         val previousFocus = this.items.getOrNull(focusedIndex)?.id
         val selection = selectedItemId
         selectedItemId = null
+        // A posted click from an old row must not run against the new data.
+        for (index in 0 until group.childCount) {
+            group.getChildAt(index).apply {
+                cancelPendingInputEvents()
+                setOnClickListener(null)
+                isClickable = false
+            }
+        }
         group.removeAllViews()
         this.items = snapshot
         snapshot.forEach { item ->
@@ -140,7 +148,7 @@ class NiPEKList @JvmOverloads constructor(
         updateRowEnabledStates()
         applyStyle()
         val focusIndex = snapshot.indexOfFirst { it.id == previousFocus }
-        if (focusIndex >= 0) group.getChildAt(focusIndex).requestFocus()
+        if (focusIndex >= 0 && isEnabled && snapshot[focusIndex].enabled) group.getChildAt(focusIndex).requestFocus()
     }
 
     override fun setEnabled(enabled: Boolean) {

@@ -24,6 +24,7 @@ container.addView(indicator)
 で表示寸法を指定できます。角丸を省略すると、実際のバーの高さに合わせて両端が丸くなります。
 実装の既定値は幅160dp・高さ6dpで、親のレイアウト制約に従います。横幅いっぱいに配置する例はサンプルアプリにあります。
 バーの塗りはNiPEK指定の4色で、未完了トラックはライト・ダークに合わせて切り替わります。
+`progress` を更新すると現在の表示位置から短く移行し、状態とアクセシビリティの値は即座に更新されます。OSでアニメーションが無効な場合、または `reduceMotion = true` のときは表示も即時更新します。
 正確な完了率を求められない処理には、読み込み中の表示やプレースホルダーを使ってください。
 [公式仕様](https://devadesignsystemdocs.devadeepmind.workers.dev/docs/components/display/progress-indicator)
 
@@ -60,7 +61,7 @@ picker.style = NiPEKWheelPicker.Style(
 
 - `selectedIndex` と `selectedValue` で現在の値を取得できます。空の場合はそれぞれ `-1` と `null` です。候補の端では範囲内の値だけを表示します。
 - リスナーは操作中も中央に最も近い値が切り替わるたびに呼ばれます。`selectedIndex` や `setItems` による更新はリスナーを呼びません。画面を再生成する場合は必要に応じて選択を画面側で保存してください。
-- スワイプ、行タップ、上下キー、スクリーンリーダーの前後の値への操作に対応します。`selectionHapticsEnabled = false` で触覚を無効化できます。OSでアニメーションが無効な場合、または `reduceMotion = true` のときは、指を離した後の移動とスワイプ時の縮小を抑えます。
+- スワイプ、行タップ、上下キー、スクリーンリーダーの前後の値への操作に対応します。指を離すと速度を引き継いで減速し、中央の値に整着します。回転中の再タッチは現在位置から追従し、操作キャンセル時は開始時の値に戻ります。`selectionHapticsEnabled = false` で触覚を無効化でき、高速操作では触覚の連続発生を抑えます。OSでアニメーションが無効な場合、または `reduceMotion = true` のときは、指を離した後の移動とスワイプ時の縮小を抑えます。
 
 [公式仕様](https://devadesignsystemdocs.devadeepmind.workers.dev/docs/components/selection/wheel-picker)
 
