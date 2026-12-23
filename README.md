@@ -111,3 +111,33 @@ container.addView(choices)
 - 画面のスクロール領域に配置します。`setItems(emptyList())` では行と背景が消えます。空の理由、読み込み中、エラーと再試行は画面の文脈に合わせて表示してください。
 
 [公式仕様](https://devadesignsystemdocs.devadeepmind.workers.dev/docs/components/layout/lists-and-cards)
+
+## Sidebar
+
+現在の画面の下層に配置するナビゲーションです。開くと手前のページ全体が右へスライドし、背面に留まったままの Sidebar が現れます。
+
+```kotlin
+import com.example.nipek_components_open.NiPEKSidebar
+
+val sidebar = NiPEKSidebar(context).apply {
+    header = "NiPEK"
+    avoidSystemBars = true
+    setItems(
+        listOf(
+            NiPEKSidebar.Item("home", "ホーム"),
+            NiPEKSidebar.Item("library", "ライブラリ"),
+        ),
+        selectedItemId = "home",
+    )
+    onItemSelected = { item -> navigateTo(item.id) } // 成功時のみ true を返す
+    setContentView(pageView)
+}
+setContentView(sidebar)
+```
+
+- `Navigation bar` と項目名・順序を揃えて使用します。`selectedItemId` は開閉状態とは独立して表示中の画面に結び付きます。`onItemSelected` が `false` を返すと選択状態を維持したままになります。
+- 左端からの右スワイプで開き、開いたページ上の左スワイプまたはタップで閉じます。解放時は距離と速度から開閉どちらかへ確定し、キャンセル時は開始前の状態へ戻ります。
+- 戻る操作では `sidebar.handleBackPressed()` を先に呼び出すと、開いている Sidebar を優先して閉じます。
+- 状態は `State.CLOSED` / `State.DRAGGING` / `State.OPEN` の3状態で `onStateChanged` から監視できます。別の項目への切り替えが確定したときだけ短い触覚を1回返します（`selectionHapticsEnabled = false` で無効化可）。`reduceMotion = true` または OS のアニメーション無効時は大きな水平移動を抑えます。
+
+[公式仕様](https://devadesignsystemdocs.devadeepmind.workers.dev/docs/components/navigation/sidebar)

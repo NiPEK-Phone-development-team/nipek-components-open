@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.example.nipek_components_open.NiPEKList
 import com.example.nipek_components_open.NiPEKProgressIndicator
+import com.example.nipek_components_open.NiPEKSidebar
 import com.example.nipek_components_open.NiPEKTopBar
 import com.example.nipek_components_open.NiPEKWheelPicker
 import java.text.NumberFormat
@@ -21,6 +22,7 @@ import kotlin.math.roundToInt
 
 class ComponentPreviewActivity : Activity() {
     private lateinit var wheel: NiPEKWheelPicker
+    private lateinit var sidebar: NiPEKSidebar
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,15 +57,24 @@ class ComponentPreviewActivity : Activity() {
         })
         showProgress(initialIndex)
 
-        val topBar = NiPEKTopBar(this).apply {
-            val screenColor = obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground))
+        val screenBackground = obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground)).let { attrs ->
             try {
-                style = style.copy(gradientColor = screenColor.getColor(0, Color.WHITE))
+                attrs.getColor(0, Color.WHITE)
             } finally {
-                screenColor.recycle()
+                attrs.recycle()
             }
+        }
+        val progressHeading = heading(R.string.preview_progress)
+        val wheelHeading = heading(R.string.preview_wheel)
+        val listHeading = heading(R.string.preview_list)
+
+        val topBar = NiPEKTopBar(this).apply {
+            style = style.copy(gradientColor = screenBackground)
             title = getString(R.string.app_name)
             avoidSystemBars = true
+            setStartAction(getString(R.string.preview_sidebar_menu)) {
+                sidebar.toggle()
+            }
             setEndAction(getString(R.string.preview_reset)) {
                 wheel.selectedIndex = defaultIndex
                 showProgress(defaultIndex)
@@ -72,20 +83,20 @@ class ComponentPreviewActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), dp(32))
-            addView(heading(R.string.preview_progress))
+            addView(progressHeading)
             addView(progressLabel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 topMargin = dp(12)
                 bottomMargin = dp(8)
             })
             addView(indicator, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(heading(R.string.preview_wheel), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            addView(wheelHeading, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 topMargin = dp(36)
             })
             addView(wheel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                 topMargin = dp(8)
                 gravity = Gravity.CENTER_HORIZONTAL
             })
-            addView(heading(R.string.preview_list), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            addView(listHeading, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 topMargin = dp(36)
             })
             addView(progressPresets, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -103,14 +114,47 @@ class ComponentPreviewActivity : Activity() {
         topBar.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, _ ->
             content.setPadding(content.paddingLeft, bottom + dp(8), content.paddingRight, content.paddingBottom)
         }
-        setContentView(FrameLayout(this).apply {
+        val page = FrameLayout(this).apply {
+            setBackgroundColor(screenBackground)
             addView(scroll, MATCH_PARENT, MATCH_PARENT)
             addView(topBar, MATCH_PARENT, WRAP_CONTENT)
-        })
+        }
+        sidebar = NiPEKSidebar(this).apply {
+            header = getString(R.string.app_name)
+            avoidSystemBars = true
+            setItems(
+                listOf(
+                    NiPEKSidebar.Item("home", getString(R.string.preview_sidebar_home)),
+                    NiPEKSidebar.Item("progress", getString(R.string.preview_sidebar_progress)),
+                    NiPEKSidebar.Item("wheel", getString(R.string.preview_sidebar_wheel)),
+                    NiPEKSidebar.Item("list", getString(R.string.preview_sidebar_list)),
+                ),
+                selectedItemId = "home",
+            )
+            onItemSelected = { item ->
+                val targetY = when (item.id) {
+                    "progress" -> progressHeading.top
+                    "wheel" -> wheelHeading.top
+                    "list" -> listHeading.top
+                    else -> 0
+                }
+                scroll.smoothScrollTo(0, (targetY - topBar.height).coerceAtLeast(0))
+                true
+            }
+            setContentView(page)
+        }
+        setContentView(sidebar)
         window.insetsController?.setSystemBarsAppearance(
             if (topBar.foregroundColor == Color.BLACK) APPEARANCE_LIGHT_STATUS_BARS else 0,
             APPEARANCE_LIGHT_STATUS_BARS,
         )
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (sidebar.handleBackPressed()) return
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

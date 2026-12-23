@@ -309,4 +309,61 @@ class ComponentBehaviorTest {
             indicator.progress = 1f
             assertTrue(indicator.stateDescription.toString().contains("100"))
         }
+
+    @Test
+    fun sidebarSlidesForegroundPageAndRespectsNavigationConfirmation() =
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val states = mutableListOf<NiPEKSidebar.State>()
+            var allowSwitch = true
+            val sidebar = NiPEKSidebar(context).apply {
+                reduceMotion = true
+                selectionHapticsEnabled = false
+                onStateChanged = { states.add(it) }
+                setItems(
+                    listOf(
+                        NiPEKSidebar.Item("home", "Home"),
+                        NiPEKSidebar.Item("settings", "Settings"),
+                    ),
+                    selectedItemId = "home",
+                )
+                onItemSelected = { allowSwitch }
+            }
+            val page = View(context).apply { setBackgroundColor(Color.WHITE) }
+            sidebar.setContentView(page)
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY)
+            val heightSpec = View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY)
+            sidebar.measure(widthSpec, heightSpec)
+            sidebar.layout(0, 0, sidebar.measuredWidth, sidebar.measuredHeight)
+
+            assertEquals(NiPEKSidebar.State.CLOSED, sidebar.state)
+            val underlay = sidebar.getChildAt(0)
+            val foreground = sidebar.getChildAt(1)
+            assertEquals(0f, underlay.translationX, 0f)
+            assertEquals(0f, foreground.translationX, 0f)
+
+            sidebar.open(animated = false)
+            assertEquals(NiPEKSidebar.State.OPEN, sidebar.state)
+            assertEquals(0f, underlay.translationX, 0f)
+            assertEquals(underlay.width.toFloat(), foreground.translationX, 0.5f)
+
+            assertTrue(sidebar.handleBackPressed())
+            assertEquals(NiPEKSidebar.State.CLOSED, sidebar.state)
+            assertFalse(sidebar.handleBackPressed())
+
+            allowSwitch = false
+            sidebar.open(animated = false)
+            val itemsScroll = (underlay as LinearLayout).getChildAt(1) as android.widget.ScrollView
+            val itemsColumn = itemsScroll.getChildAt(0) as LinearLayout
+            itemsColumn.getChildAt(1).performClick()
+            assertEquals("home", sidebar.selectedItemId)
+            assertEquals(NiPEKSidebar.State.OPEN, sidebar.state)
+
+            allowSwitch = true
+            itemsColumn.getChildAt(1).performClick()
+            assertEquals("settings", sidebar.selectedItemId)
+            assertEquals(NiPEKSidebar.State.CLOSED, sidebar.state)
+            assertTrue(states.contains(NiPEKSidebar.State.OPEN))
+            assertEquals(NiPEKSidebar.State.CLOSED, states.last())
+        }
 }
