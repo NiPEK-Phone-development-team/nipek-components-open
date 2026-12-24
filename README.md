@@ -28,6 +28,31 @@ container.addView(indicator)
 正確な完了率を求められない処理には、読み込み中の表示やプレースホルダーを使ってください。
 [公式仕様](https://devadesignsystemdocs.devadeepmind.workers.dev/docs/components/display/progress-indicator)
 
+## Slider
+
+範囲内の値を横方向のドラッグやタップで微調整するコンポーネントです。
+
+```kotlin
+import com.example.nipek_components_open.NiPEKSlider
+
+val slider = NiPEKSlider(context).apply {
+    contentDescription = "音量"
+    setRange(min = 0f, max = 100f, step = 5f, value = 50f)
+    unit = "%"
+    accentColor = 0xFF007AFF.toInt() // 省略時はNiPEK既定の緑
+    onValueChanged = { value -> volumeLabel.text = "${value.toInt()}%" }
+}
+container.addView(slider)
+```
+
+- ベースとなるトラックの色はライト・ダークに合わせて自動で切り替わります。強調色（現在値までの塗り）は `accentColor` で変更できます。
+- `setRange(min, max, step = 0f, value = ...)` で最小値・最大値・刻み値・現在値をまとめて設定できます。`step = 0f` が連続値、正の値を指定すると小数も含め丸め誤差なく最小値基準の刻みに合わせます（最大値も選択できます）。
+- 押下中は周囲のレイアウトを動かさずにトラックが縦に太くなり、離すと元に戻ります。操作キャンセル時は開始時の値に戻し、`onValueChanged` も戻した値で通知します。確定時のみ受け取りたい場合は `onValueChangeFinished` を使います。
+- キーボード操作（左右キー・`+`/`-`・`Home`/`End`）とTalkBackの調整操作に対応します。連続値のキーボード増分は `keyStep` で変更できます（既定は範囲の1/20）。`selectionHapticsEnabled = false` で触覚を無効化でき、`reduceMotion = true` またはOSのアニメーション無効時は太さの変化を即時切り替えにします。
+- `slider.style = NiPEKSlider.Style(widthDp = 240f, heightDp = 26f, activeHeightDp = 37f)` で表示寸法を調整できます。
+
+[公式仕様](https://devadesignsystemdocs.devadeepmind.workers.dev/docs/components/selection/slider)
+
 ## Wheel Picker
 
 候補を表示順に渡し、必要に応じて初期インデックスと変更リスナーを指定します。

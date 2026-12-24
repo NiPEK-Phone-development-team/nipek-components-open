@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Insets
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -365,5 +366,95 @@ class ComponentBehaviorTest {
             assertEquals(NiPEKSidebar.State.CLOSED, sidebar.state)
             assertTrue(states.contains(NiPEKSidebar.State.OPEN))
             assertEquals(NiPEKSidebar.State.CLOSED, states.last())
+        }
+
+    @Test
+    fun sliderUpdatesAccentColorTracksTouchAndRestoresValueOnCancel() =
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val changes = mutableListOf<Float>()
+            val finished = mutableListOf<Float>()
+            val slider = NiPEKSlider(context).apply {
+                reduceMotion = true
+                selectionHapticsEnabled = false
+                setRange(min = 0f, max = 100f, step = 10f, value = 20f)
+                unit = "%"
+                accentColor = 0xFF007AFF.toInt()
+                onValueChanged = { changes.add(it) }
+                onValueChangeFinished = { finished.add(it) }
+            }
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY)
+            val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            slider.measure(widthSpec, heightSpec)
+            slider.layout(0, 0, slider.measuredWidth, slider.measuredHeight)
+            val restingHeight = slider.height
+
+            val start = SystemClock.uptimeMillis()
+            fun dispatchTouch(action: Int, x: Float) {
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, slider.height / 2f, 0)
+                try {
+                    assertTrue(slider.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
+            }
+
+            dispatchTouch(MotionEvent.ACTION_DOWN, 150f)
+            assertEquals(50f, slider.value, 0f)
+            assertEquals(restingHeight, slider.height)
+            dispatchTouch(MotionEvent.ACTION_MOVE, 240f)
+            assertEquals(80f, slider.value, 0f)
+            dispatchTouch(MotionEvent.ACTION_CANCEL, 240f)
+            assertEquals(20f, slider.value, 0f)
+            assertEquals(20f, changes.last(), 0f)
+            assertTrue(finished.isEmpty())
+
+            dispatchTouch(MotionEvent.ACTION_DOWN, 210f)
+            dispatchTouch(MotionEvent.ACTION_UP, 210f)
+            assertEquals(70f, slider.value, 0f)
+            assertEquals(listOf(70f), finished)
+
+            val bitmap = Bitmap.createBitmap(slider.width, slider.height, Bitmap.Config.ARGB_8888)
+            slider.draw(Canvas(bitmap))
+            assertEquals(0xFF007AFF.toInt(), bitmap.getPixel(30, slider.height / 2))
+            assertTrue(slider.stateDescription.toString().contains("70"))
+            assertTrue(slider.stateDescription.toString().contains("%"))
+        }
+
+    @Test
+    fun sliderSupportsKeyboardAccessibilityAndDisabledState() =
+        instrumentation.runOnMainSync {
+            val slider = NiPEKSlider(instrumentation.targetContext).apply {
+                reduceMotion = true
+                selectionHapticsEnabled = false
+                setRange(min = 0f, max = 1f, step = 0.1f, value = 0.2f)
+            }
+            val right = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)
+            assertTrue(slider.onKeyDown(right.keyCode, right))
+            assertEquals(0.3f, slider.value, 0f)
+
+            val end = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_END)
+            assertTrue(slider.onKeyDown(end.keyCode, end))
+            assertEquals(1f, slider.value, 0f)
+
+            val home = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_HOME)
+            assertTrue(slider.onKeyDown(home.keyCode, home))
+            assertEquals(0f, slider.value, 0f)
+
+            val args = Bundle().apply {
+                putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 0.64f)
+            }
+            assertTrue(slider.performAccessibilityAction(android.R.id.accessibilityActionSetProgress, args))
+            assertEquals(0.6f, slider.value, 0f)
+
+            val range = slider.createAccessibilityNodeInfo().rangeInfo
+            assertEquals(0f, range.min, 0f)
+            assertEquals(1f, range.max, 0f)
+            assertEquals(0.6f, range.current, 0f)
+
+            slider.isEnabled = false
+            assertFalse(slider.onKeyDown(right.keyCode, right))
+            assertFalse(slider.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null))
+            assertEquals(0.6f, slider.value, 0f)
         }
 }

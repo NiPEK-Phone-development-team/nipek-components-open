@@ -1,14 +1,18 @@
 <resources>
     <string name="app_name">NiPEK Components Open</string>
     <string name="preview_progress">Progress Indicator</string>
+    <string name="preview_slider">Slider</string>
     <string name="preview_wheel">Wheel Picker</string>
     <string name="preview_list">進捗率のプリセット</string>
     <string name="preview_progress_sample">進捗表示のサンプル</string>
+    <string name="preview_slider_sample">進捗率を調整</string>
+    <string name="preview_slider_accent_sample">強調色をカスタマイズしたスライダー</string>
     <string name="preview_wheel_sample">表示する進捗率</string>
     <string name="preview_reset">リセット</string>
     <string name="preview_sidebar_menu">メニュー</string>
     <string name="preview_sidebar_home">コンポーネント</string>
     <string name="preview_sidebar_progress">Progress</string>
+    <string name="preview_sidebar_slider">Slider</string>
     <string name="preview_sidebar_wheel">Wheel</string>
     <string name="preview_sidebar_list">List</string>
 </resources>
